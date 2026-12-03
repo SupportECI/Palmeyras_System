@@ -1,7 +1,8 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import api from "../services/api";
 import Sidebar from "./Sidebar";
-import { UserCheck, LogOut, Clock, BedDouble, Sparkles, AlertCircle, Wrench, CalendarCheck, X, Car } from 'lucide-react';
+import formatearFolio from "../utils/formatearFolio";
+import { UserCheck, LogOut, Clock, BedDouble, Sparkles, AlertCircle, Wrench, CalendarCheck, X, FileText } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
 const DURACION_MS = 4 * 60 * 60 * 1000;
@@ -137,6 +138,7 @@ function CronometroRegresivo({ habitacionNum, inicioRentaMs, ahoraServidorMs }) 
 export default function RecepcionDashboard() {
     const [nombreUsuario, setNombreUsuario] = useState('');
     const [habitaciones, setHabitaciones] = useState([]);
+    const [estadoCargaHabitaciones, setEstadoCargaHabitaciones] = useState('cargando');
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [ahoraLocal, setAhoraLocal] = useState(Date.now());
 
@@ -145,7 +147,7 @@ export default function RecepcionDashboard() {
     const [modalRenovarOpen, setModalRenovarOpen] = useState(false);
     const [habitacionSeleccionada, setHabitacionSeleccionada] = useState(null);
     const [precioCobrado, setPrecioCobrado] = useState('');
-    const [descripcionVehiculo, setDescripcionVehiculo] = useState('');
+    const [observaciones, setObservaciones] = useState('');
 
     const [modalCheckoutOpen, setModalCheckoutOpen] = useState(false);
     const [habitacionCheckoutId, setHabitacionCheckoutId] = useState(null);
@@ -170,13 +172,22 @@ export default function RecepcionDashboard() {
     const cargarHabitaciones = async () => {
         try {
             const res = await api.get('/habitaciones');
+            if (!Array.isArray(res.data.habitaciones)) {
+                throw new Error('La respuesta de habitaciones no tiene el formato esperado.');
+            }
             setHabitaciones(res.data.habitaciones);
+            setEstadoCargaHabitaciones('ok');
         } catch (error) {
             console.error('Error al cargar habitaciones', error);
+            setEstadoCargaHabitaciones((estadoActual) => (
+                estadoActual === 'cargando' ? 'error' : estadoActual
+            ));
         }
     };
 
-    const imprimirTicket = (habitacion, precio, esRenovacion = false) => {
+    const imprimirTicket = (habitacion, precio, rentaId, esRenovacion = false) => {
+        const folio = formatearFolio(rentaId);
+        const estanciaPagada = Number(precio) > 0;
         const fechaActual = new Date().toLocaleString('es-MX', {
             dateStyle: 'short',
             timeStyle: 'medium'
@@ -211,19 +222,17 @@ export default function RecepcionDashboard() {
                     </style>
                 </head>
                 <body>
-                    <h3>HOTEL / MOTEL</h3>
+                    <h3>FOLIO: ${folio}</h3>
                     <p>${titulo}</p>
                     <div class="divider"></div>
-                    <p class="bold big">HABITACIÓN #${habitacion.num_habitacion}</p>
-                    <p>Tipo: ${habitacion.tipo}</p>
+                    <p class="bold big">ESPACIO #${habitacion.num_habitacion}</p>
                     <div class="divider"></div>
                     <div class="left">
-                        <p>Tarifa: <span class="bold">4 Horas Fijas</span></p>
                         <p>Hora Inicio: ${fechaActual}</p>
                         <p>Vence a las: <span class="bold">${horaSalidaEstimada} hrs</span></p>
                     </div>
                     <div class="divider"></div>
-                    <p class="bold big">TOTAL: $${Number(precio).toFixed(2)}</p>
+                    ${estanciaPagada ? '<p class="bold big">Estancia - pagada</p>' : ''}
                     <div class="divider"></div>
                     <p class="footer">¡GRACIAS POR SU PREFERENCIA!<br>Conserve este ticket.</p>
                 </body>
@@ -241,19 +250,20 @@ export default function RecepcionDashboard() {
     const handleCheckinSubmit = async (e) => {
         e.preventDefault();
         try {
-            await api.post('/rentas/check-in', {
+            const respuesta = await api.post('/rentas/check-in', {
                 habitacion_id: habitacionSeleccionada.id,
                 precio_cobrado: precioCobrado,
-                vehiculo: descripcionVehiculo // ENVIAMOS LA DESCRIPCIÓN AL BACKEND
+                observaciones,
+                vehiculo: observaciones, // Compatibilidad con instancias del backend que aún esperan este campo.
             });
 
-            imprimirTicket(habitacionSeleccionada, precioCobrado, false);
+            imprimirTicket(habitacionSeleccionada, precioCobrado, respuesta.data.renta_id, false);
             toast.success("Check-in registrado con éxito");
 
             setModalCheckinOpen(false);
             setHabitacionSeleccionada(null);
             setPrecioCobrado('');
-            setDescripcionVehiculo('');
+            setObservaciones('');
             cargarHabitaciones();
         } catch (error) {
             console.error('Error al hacer Check-in', error);
@@ -264,12 +274,12 @@ export default function RecepcionDashboard() {
     const handleRenovarSubmit = async (e) => {
         e.preventDefault();
         try {
-            await api.post('/rentas/renovar', {
+            const respuesta = await api.post('/rentas/renovar', {
                 habitacion_id: habitacionSeleccionada.id,
                 precio_cobrado: precioCobrado
             });
 
-            imprimirTicket(habitacionSeleccionada, precioCobrado, true);
+            imprimirTicket(habitacionSeleccionada, precioCobrado, respuesta.data.renta_id, true);
             toast.success("Tiempo renovado con éxito. Cronómetro reiniciado.");
 
             setModalRenovarOpen(false);
@@ -308,9 +318,9 @@ export default function RecepcionDashboard() {
 
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="recepcion" />
 
-            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} pb-24 md:pb-0`}>
+            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>
 
-                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200 shadow-sm sticky top-0 z-20">
+                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200 shadow-sm sticky top-0 z-20">
                     <h1 className="text-base sm:text-lg font-semibold text-gray-800 truncate">
                         Panel de Recepción <span className="text-sm font-normal text-gray-500 hidden sm:inline"> - Control de Estancias (4 Horas)</span>
                     </h1>
@@ -324,7 +334,37 @@ export default function RecepcionDashboard() {
                         <h3 className="text-xl font-bold text-gray-800">Listado de Habitaciones</h3>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {estadoCargaHabitaciones === 'cargando' ? (
+                        <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500 shadow-sm" role="status">
+                            Cargando habitaciones...
+                        </div>
+                    ) : estadoCargaHabitaciones === 'error' ? (
+                        <div className="bg-white border border-red-200 rounded-2xl p-8 text-center shadow-sm" role="alert">
+                            <AlertCircle className="w-8 h-8 text-red-500 mx-auto mb-2" />
+                            <p className="font-semibold text-gray-800">No se pudieron cargar las habitaciones.</p>
+                            <button
+                                type="button"
+                                onClick={cargarHabitaciones}
+                                className="mt-3 text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                            >
+                                Intentar de nuevo
+                            </button>
+                        </div>
+                    ) : habitaciones.length === 0 ? (
+                        <div className="bg-white border border-gray-200 rounded-2xl p-8 sm:p-10 text-center shadow-sm">
+                            <BedDouble className="w-10 h-10 text-gray-400 mx-auto mb-3" />
+                            <p className="font-semibold text-gray-800">No hay habitaciones disponibles por el momento.</p>
+                            <p className="text-sm text-gray-500 mt-1">Cuando haya habitaciones disponibles, aparecerán aquí.</p>
+                        </div>
+                    ) : (
+                        <>
+                            {!habitaciones.some((habitacion) => habitacion.estado === 'LIBRE_LIMPIA') && (
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-amber-800" role="status">
+                                    <AlertCircle className="w-5 h-5 shrink-0" />
+                                    No hay habitaciones disponibles para check-in por el momento.
+                                </div>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                         {habitaciones.map((h) => (
                             <div key={h.id} className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col justify-between hover:shadow-md transition">
                                 <div>
@@ -367,7 +407,7 @@ export default function RecepcionDashboard() {
                                             onClick={() => {
                                                 setHabitacionSeleccionada(h);
                                                 setPrecioCobrado(h.precio_base);
-                                                setDescripcionVehiculo(''); // Reiniciamos el campo
+                                                setObservaciones('');
                                                 setModalCheckinOpen(true);
                                             }}
                                             className="w-full py-2.5 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
@@ -434,13 +474,15 @@ export default function RecepcionDashboard() {
                                 </div>
                             </div>
                         ))}
-                    </div>
+                            </div>
+                        </>
+                    )}
                 </div>
 
                 {/* MODAL DE CHECK-IN */}
                 {modalCheckinOpen && (
                     <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-                        <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-xl">
+                        <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-xl">
                             <h2 className="text-lg font-bold text-gray-900 mb-1">Check-in</h2>
                             <p className="text-xs text-gray-500 mb-4">
                                 Habitación #{habitacionSeleccionada?.num_habitacion} ({habitacionSeleccionada?.tipo}).
@@ -459,15 +501,16 @@ export default function RecepcionDashboard() {
                                 </div>
 
                                 <div>
-                                    <label className="text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
-                                        <Car className="w-3.5 h-3.5 text-gray-500" /> Vehículo / Referencia
+                                    <label htmlFor="observaciones-checkin" className="text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
+                                        <FileText className="w-3.5 h-3.5 text-gray-500" /> Observaciones
                                     </label>
-                                    <input
-                                        type="text"
-                                        placeholder="Ej. Jetta Blanco"
-                                        value={descripcionVehiculo}
-                                        onChange={(e) => setDescripcionVehiculo(e.target.value)}
-                                        className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm font-medium text-gray-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    <textarea
+                                        id="observaciones-checkin"
+                                        placeholder="Agrega observaciones relevantes..."
+                                        value={observaciones}
+                                        onChange={(e) => setObservaciones(e.target.value)}
+                                        rows={5}
+                                        className="w-full resize-y rounded-xl border border-gray-300 px-3 py-2.5 text-sm font-medium text-gray-800 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
                                         required
                                     />
                                 </div>

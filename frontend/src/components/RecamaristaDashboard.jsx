@@ -265,7 +265,7 @@ export default function RecamaristaDashboard() {
             <Toaster position="bottom-right" reverseOrder={false} />
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="recamarista" />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-24 md:pb-0`}>                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200">
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200">
                 <h1 className="text-lg font-semibold text-gray-800">Panel de Recámara y Mantenimiento</h1>
                 <span className="text-sm text-gray-600">Bienvenida, {nombreUsuario || "Recamarista"}</span>
             </header>

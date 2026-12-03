@@ -1,13 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
 
 export default function useIdleTimeout(minutos = 5) {
     const navigate = useNavigate();
     const timeoutRef = useRef(null);
 
     const cerrarSesion = () => {
-        localStorage.removeItem('usuario');
-        navigate('/'); 
+        api.post('/logout')
+            .catch((error) => console.error('Error al cerrar la sesión por inactividad:', error))
+            .finally(() => {
+                localStorage.removeItem('usuario');
+                navigate('/');
+            });
     };
 
     const resetearTemporizador = () => {

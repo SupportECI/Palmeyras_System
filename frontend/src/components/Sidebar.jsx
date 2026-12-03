@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, BarChart3, Users, LogOut, Menu, ShieldCheck } from 'lucide-react';
+import api from '../services/api';
 
 export default function Sidebar({ isCollapsed, setIsCollapsed }) {
     const [rolUsuario, setRolUsuario] = useState('');
@@ -15,8 +16,12 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
     }, []);
 
     const handleLogout = () => {
-        localStorage.removeItem('usuario');
-        window.location.replace('/');
+        api.post('/logout')
+            .catch((error) => console.error('Error al cerrar la sesión en el servidor:', error))
+            .finally(() => {
+                localStorage.removeItem('usuario');
+                window.location.replace('/');
+            });
     };
 
     const obtenerRutaDashboard = () => {
@@ -25,6 +30,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
             case 'recamarista': return '/dashboard/recamarista';
             case 'supervisor': return '/dashboard/supervisor';
             case 'admin': return '/dashboard/administrador';
+            case 'superadmin': return '/dashboard/superadmin';
             default: return '/dashboard';
         }
     };
@@ -34,6 +40,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
             case 'recepcion': return '/dashboard/recepcionista/reportes';
             case 'supervisor': return '/dashboard/supervisor/reportes';
             case 'admin': return '/dashboard/administrador/reportes';
+            case 'superadmin': return '/dashboard/administrador/reportes';
             default: return '/dashboard/reportes';
         }
     };
@@ -41,57 +48,62 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
     return (
         <>
             {/* Movil */}
-            <div className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-gray-200 z-50 flex items-center justify-around px-2 shadow-lg">
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white border-t border-gray-200 z-50 flex items-center justify-around px-1 shadow-lg">
                 <Link
                     to={obtenerRutaDashboard()}
-                    className={`p-2 rounded-xl transition flex flex-col items-center justify-center ${location.pathname === obtenerRutaDashboard() ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
+                    className={`flex-1 min-w-0 min-h-11 p-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${location.pathname === obtenerRutaDashboard() ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
                     title="Dashboard"
                 >
-                    <LayoutDashboard className="w-6 h-6" />
+                    <LayoutDashboard className="w-5 h-5" />
+                    <span className="text-[9px] leading-3 font-medium">Inicio</span>
                 </Link>
 
                 {rolUsuario !== 'recamarista' && (
                     <Link
                         to={obtenerRutaReportes()}
-                        className={`p-2 rounded-xl transition flex flex-col items-center justify-center ${location.pathname === obtenerRutaReportes() ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
+                        className={`flex-1 min-w-0 min-h-11 p-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${location.pathname === obtenerRutaReportes() ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
                         title="Reportes"
                     >
-                        <BarChart3 className="w-6 h-6" />
+                        <BarChart3 className="w-5 h-5" />
+                        <span className="text-[9px] leading-3 font-medium">Reportes</span>
                     </Link>
                 )}
 
-                {rolUsuario === 'admin' && (
+                {rolUsuario === 'superadmin' && (
                     <Link
-                        to="/dashboard/administrador/usuarios"
-                        className={`p-2 rounded-xl transition flex flex-col items-center justify-center ${location.pathname === '/dashboard/administrador/usuarios' ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
+                        to="/dashboard/superadmin/usuarios"
+                        className={`flex-1 min-w-0 min-h-11 p-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${location.pathname === '/dashboard/superadmin/usuarios' ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
                         title="Gestión de Usuarios"
                     >
-                        <Users className="w-6 h-6" />
+                        <Users className="w-5 h-5" />
+                        <span className="text-[9px] leading-3 font-medium">Usuarios</span>
                     </Link>
                 )}
 
-                {(rolUsuario === 'admin' || rolUsuario === 'supervisor') && (
+                {(rolUsuario === 'admin' || rolUsuario === 'superadmin' || rolUsuario === 'supervisor') && (
                     <Link
                         to="/dashboard/auditoria-limpiezas"
-                        className={`p-2 rounded-xl transition flex flex-col items-center justify-center ${location.pathname === '/dashboard/auditoria-limpiezas' ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
+                        className={`flex-1 min-w-0 min-h-11 p-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 ${location.pathname === '/dashboard/auditoria-limpiezas' ? 'text-red-600 bg-red-50' : 'text-gray-500 hover:text-gray-900'}`}
                         title="Auditoría y Fotos"
                     >
-                        <ShieldCheck className="w-6 h-6" />
+                        <ShieldCheck className="w-5 h-5" />
+                        <span className="text-[9px] leading-3 font-medium">Auditoría</span>
                     </Link>
                 )}
 
                 <button
                     onClick={handleLogout}
-                    className="p-2 rounded-xl transition flex flex-col items-center justify-center text-red-600 hover:bg-red-50 cursor-pointer"
+                    className="flex-1 min-w-0 min-h-11 p-1 rounded-xl transition flex flex-col items-center justify-center gap-0.5 text-red-600 hover:bg-red-50 cursor-pointer"
                     title="Cerrar Sesión"
                 >
-                    <LogOut className="w-6 h-6" />
+                    <LogOut className="w-5 h-5" />
+                    <span className="text-[9px] leading-3 font-medium">Salir</span>
                 </button>
             </div>
 
 
             {/* Desktop */}
-            <aside className={`hidden md:flex fixed top-0 left-0 h-screen bg-white border-r border-gray-200 transition-all duration-300 z-50 flex-col justify-between ${isCollapsed ? 'w-20' : 'w-64'}`}>
+            <aside className={`hidden lg:flex fixed top-0 left-0 h-screen bg-white border-r border-gray-200 transition-all duration-300 z-50 flex-col justify-between ${isCollapsed ? 'w-20' : 'w-64'}`}>
                 <div>
                     <div className="flex items-center justify-between h-16 px-4 border-b border-gray-100">
                         {!isCollapsed && <span className="font-bold text-gray-800 text-lg">Hotel Conquistador</span>}
@@ -122,17 +134,17 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
                             </Link>
                         )}
 
-                        {rolUsuario === 'admin' && (
+                        {rolUsuario === 'superadmin' && (
                             <Link
-                                to="/dashboard/administrador/usuarios"
-                                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition font-medium text-sm ${location.pathname === '/dashboard/administrador/usuarios' ? 'bg-red-50 text-red-600' : 'text-gray-600 hover:bg-gray-100'}`}
+                                to="/dashboard/superadmin/usuarios"
+                                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition font-medium text-sm ${location.pathname === '/dashboard/superadmin/usuarios' ? 'bg-red-50 text-red-600' : 'text-gray-600 hover:bg-gray-100'}`}
                             >
                                 <Users className="w-5 h-5 shrink-0" />
                                 {!isCollapsed && <span>Gestión de Usuarios</span>}
                             </Link>
                         )}
 
-                        {(rolUsuario === 'admin' || rolUsuario === 'supervisor') && (
+                        {(rolUsuario === 'admin' || rolUsuario === 'superadmin' || rolUsuario === 'supervisor') && (
                             <Link
                                 to="/dashboard/auditoria-limpiezas"
                                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition font-medium text-sm ${location.pathname === '/dashboard/auditoria-limpiezas' ? 'bg-red-50 text-red-600' : 'text-gray-600 hover:bg-gray-100'}`}

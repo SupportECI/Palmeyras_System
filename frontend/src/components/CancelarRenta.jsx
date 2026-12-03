@@ -70,13 +70,13 @@ export default function CancelarRenta() {
         <div className="min-h-screen bg-gray-100 flex">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="recepcion" />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-20' : 'ml-64'} flex flex-col min-w-0 transition-all duration-300`}>
-                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200">
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>
+                <header className="bg-white text-black flex items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200">
                     <h1 className="text-lg font-semibold text-gray-800">Módulo de Cancelación de Rentas y Reservaciones</h1>
                 </header>
 
-                <div className="p-6">
-                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
+                <div className="p-4 sm:p-6">
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-6">
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                             <div>
                                 <h3 className="text-base font-bold text-gray-800">Reservaciones Activas en el Sistema</h3>
@@ -97,7 +97,7 @@ export default function CancelarRenta() {
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
+                            <table className="w-full min-w-[720px] text-left border-collapse text-xs">
                                 <thead>
                                     <tr className="bg-gray-50 border-b border-gray-200 text-gray-600">
                                         <th className="p-3">Habitación</th>

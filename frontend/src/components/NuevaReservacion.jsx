@@ -89,12 +89,12 @@ export default function NuevaReservacion() {
     return (
         <div className="min-h-screen bg-gray-100 flex font-sans">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="recepcion" />
-            <div className={`flex-1 ${isCollapsed ? 'ml-20' : 'ml-64'} p-8 transition-all duration-300 flex flex-col justify-center items-center`}>
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} p-4 sm:p-8 transition-all duration-300 flex flex-col justify-start lg:justify-center items-stretch sm:items-center pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
                 
                 <div className="w-full max-w-3xl bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden">
                     
                     {/* Encabezado del Formulario */}
-                    <div className="bg-gradient-to-r from-red-600 to-red-700 px-8 py-6 text-white flex justify-between items-center">
+                    <div className="bg-gradient-to-r from-red-600 to-red-700 px-4 sm:px-8 py-4 sm:py-6 text-white flex justify-between items-center gap-3">
                         <div>
                             <h1 className="text-xl font-bold flex items-center gap-2">
                                 <BedDouble className="w-6 h-6" /> Nueva Reservación de Habitación
@@ -112,7 +112,7 @@ export default function NuevaReservacion() {
                     </div>
 
                     {/* Cuerpo del Formulario */}
-                    <form onSubmit={handleSubmit} className="p-8 space-y-6">
+                    <form onSubmit={handleSubmit} className="p-4 sm:p-8 space-y-5 sm:space-y-6">
                         
                         {/* Selección de Habitación */}
                         <div>
@@ -238,7 +238,7 @@ export default function NuevaReservacion() {
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="w-full bg-red-600 hover:bg-red-700 text-white py-4 rounded-2xl font-bold text-sm shadow-lg shadow-blue-500/30 transition transform active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
+                                className="w-full bg-red-600 hover:bg-red-700 text-white py-3 rounded-2xl font-bold text-sm shadow-lg shadow-blue-500/30 transition transform active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
                             >
                                 {loading ? 'Guardando en el sistema...' : 'Confirmar y Guardar Reservación'}
                             </button>

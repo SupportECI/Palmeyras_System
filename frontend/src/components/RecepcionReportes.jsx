@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
 import Sidebar from "./Sidebar";
-import { DollarSign, FileText, Filter, BedDouble, Calendar, Download, AlertTriangle } from 'lucide-react';
+import formatearFolio from "../utils/formatearFolio";
+import DetallesObservaciones from "./DetallesObservaciones";
+import { DollarSign, FileText, Filter, BedDouble, Calendar, Download, AlertTriangle, LogIn, LogOut } from 'lucide-react';
 
 export default function RecepcionReportes() {
     const [nombreUsuario, setNombreUsuario] = useState('');
@@ -11,9 +13,10 @@ export default function RecepcionReportes() {
     const [periodo, setPeriodo] = useState('dia'); // 'dia', 'semana', 'mes', 'personalizado'
     const [fechaInicio, setFechaInicio] = useState('');
     const [fechaFin, setFechaFin] = useState('');
-    const [resumen, setResumen] = useState({ total_estancias: 0, ingresos_totales: 0 });
+    const [resumen, setResumen] = useState({ total_estancias: 0, check_ins: 0, check_outs: 0, ingresos_totales: 0 });
     const [detalle, setDetalle] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [exportando, setExportando] = useState(false);
 
     // Estado para nuestro modal de alertas personalizado
     const [alertaModal, setAlertaModal] = useState({ isOpen: false, mensaje: '' });
@@ -62,41 +65,37 @@ export default function RecepcionReportes() {
         cargarReporte('personalizado', fechaInicio, fechaFin);
     };
 
-    const exportarAExcel = () => {
+    const exportarAExcel = async () => {
         if (detalle.length === 0) {
             setAlertaModal({ isOpen: true, mensaje: "No hay datos registrados en este periodo para exportar a Excel." });
             return;
         }
 
-        let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        csvContent += "ID Renta,Habitacion,Fecha Ingreso,Estado,Fecha Salida,Monto Cobrado\n";
-
-        detalle.forEach(item => {
-            const id = item.id || '';
-            const hab = `Hab. ${item.num_habitacion}`;
-            const ingreso = item.created_at ? new Date(item.created_at).toLocaleString('es-MX') : '';
-            const estado = item.estado || '';
-            const salida = item.fecha_checkout ? new Date(item.fecha_checkout).toLocaleString('es-MX') : (item.estado === 'ACTIVA' ? 'En curso' : 'N/A');
-            const monto = item.precio_cobrado || 0;
-
-            csvContent += `"${id}","${hab}","${ingreso}","${estado}","${salida}","$${Number(monto).toFixed(2)}"\n`;
-        });
-
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `Reporte_Recepcion_${periodo}_${new Date().toISOString().slice(0, 10)}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        setExportando(true);
+        try {
+            const { default: exportarReporteExcel } = await import("../utils/exportarReporteExcel");
+            await exportarReporteExcel({
+                detalle,
+                resumen,
+                periodo,
+                fechaInicio,
+                fechaFin,
+                nombreArchivo: `Reporte_Recepcion_${periodo}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+            });
+        } catch (error) {
+            console.error('Error al generar el reporte de Excel:', error);
+            setAlertaModal({ isOpen: true, mensaje: "No se pudo generar el archivo de Excel." });
+        } finally {
+            setExportando(false);
+        }
     };
 
     return (
         <div className="min-h-screen bg-gray-100 flex font-sans">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="recepcion" />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-24 md:pb-0`}>
-                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200 shadow-sm">
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>
+                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200 shadow-sm">
                     <h1 className="text-lg font-semibold text-gray-800">Reportes de Recepción - Control de Estancias</h1>
                     <span className="text-sm text-gray-600 hidden sm:block">Bienvenido, {nombreUsuario || "Recepcionista"}</span>
                 </header>
@@ -165,14 +164,15 @@ export default function RecepcionReportes() {
                         {/* Botón de Exportar a Excel */}
                         <button
                             onClick={exportarAExcel}
-                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                            disabled={exportando || loading}
+                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait shadow-sm"
                         >
-                            <Download className="w-4 h-4" /> Exportar Reporte a Excel
+                            <Download className="w-4 h-4" /> {exportando ? 'Generando archivo Excel...' : 'Exportar Reporte a Excel'}
                         </button>
                     </div>
 
                     {/* Tarjetas de Resumen Rápido */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
                             <div>
                                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total de Estancias</p>
@@ -180,6 +180,24 @@ export default function RecepcionReportes() {
                             </div>
                             <div className="w-12 h-12 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center">
                                 <BedDouble className="w-6 h-6" />
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Check-ins del periodo</p>
+                                <p className="text-3xl font-black text-blue-700 mt-1">{resumen.check_ins || 0}</p>
+                            </div>
+                            <div className="w-12 h-12 bg-blue-50 text-blue-700 rounded-2xl flex items-center justify-center">
+                                <LogIn className="w-6 h-6" />
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Check-outs del periodo</p>
+                                <p className="text-3xl font-black text-amber-600 mt-1">{resumen.check_outs || 0}</p>
+                            </div>
+                            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center">
+                                <LogOut className="w-6 h-6" />
                             </div>
                         </div>
 
@@ -206,26 +224,29 @@ export default function RecepcionReportes() {
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse">
+                            <table className="w-full min-w-[920px] text-left border-collapse">
                                 <thead>
                                     <tr className="bg-gray-50 text-gray-600 text-xs uppercase tracking-wider border-b border-gray-200">
+                                        <th className="py-3 px-6 font-semibold">Folio</th>
                                         <th className="py-3 px-6 font-semibold">Habitación</th>
-                                        <th className="py-3 px-6 font-semibold">Fecha y Hora de Ingreso</th>
+                                        <th className="py-3 px-6 font-semibold">Check-in</th>
+                                        <th className="py-3 px-6 font-semibold">Check-out</th>
                                         <th className="py-3 px-6 font-semibold">Estado</th>
-                                        <th className="py-3 px-6 font-semibold">Fecha y Hora de Salida</th>
-                                        <th className="py-3 px-6 font-semibold text-right">Monto Cobrado</th>
+                                        <th className="py-3 px-6 font-semibold">Detalles</th>
+                                        <th className="py-3 px-6 font-semibold text-right">Monto de estancia</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200 text-sm">
                                     {loading ? (
                                         <tr>
-                                            <td colSpan="5" className="py-8 text-center text-gray-500">Cargando reporte...</td>
+                                            <td colSpan="7" className="py-8 text-center text-gray-500">Cargando reporte...</td>
                                         </tr>
                                     ) : detalle.length > 0 ? (
                                         detalle.map((item) => (
                                             <tr key={item.id} className="hover:bg-gray-50 transition">
-                                                <td className="py-3 px-6 font-bold text-gray-800 flex items-center gap-1.5 min-w-30">
-                                                    <BedDouble className="w-4 h-4 text-red-600 shrink-0" /> Hab. {item.num_habitacion}
+                                                <td className="py-3 px-6 font-bold text-indigo-700 min-w-25">{formatearFolio(item.id)}</td>
+                                                <td className="py-3 px-6 font-bold text-gray-800 min-w-30">
+                                                    Habitación {item.num_habitacion}
                                                 </td>
                                                 <td className="py-3 px-6 text-gray-600 text-xs min-w-37.5">
                                                     {new Date(item.created_at).toLocaleString('es-MX', {
@@ -233,36 +254,43 @@ export default function RecepcionReportes() {
                                                         timeStyle: 'short'
                                                     })}
                                                 </td>
+                                                <td className="py-3 px-6 text-gray-600 text-xs min-w-37.5">
+                                                    {item.fecha_checkout ? (
+                                                        new Date(item.fecha_checkout).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+                                                    ) : (
+                                                        <span className="text-gray-400 italic">{item.estado === 'ACTIVA' ? 'En curso...' : 'No registrada'}</span>
+                                                    )}
+                                                </td>
                                                 <td className="py-3 px-6 min-w-30">
                                                     <span className={`px-2.5 py-1 text-xs font-semibold rounded-lg border inline-block ${item.estado === 'ACTIVA' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-gray-100 text-gray-700 border-gray-200'}`}>
                                                         {item.estado}
                                                     </span>
                                                 </td>
-                                                <td className="py-3 px-6 text-gray-600 text-xs min-w-37.5">
-                                                    {item.fecha_checkout ? (
-                                                        new Date(item.fecha_checkout).toLocaleString('es-MX', {
-                                                            dateStyle: 'medium',
-                                                            timeStyle: 'short'
-                                                        })
-                                                    ) : (
-                                                        <span className="text-gray-400 italic">
-                                                            {item.estado === 'ACTIVA' ? 'En curso...' : 'No registrada'}
-                                                        </span>
-                                                    )}
+                                                <td className="py-3 px-6">
+                                                    <DetallesObservaciones
+                                                        numeroHabitacion={item.num_habitacion}
+                                                        observaciones={item.observaciones || item.vehiculo}
+                                                    />
                                                 </td>
                                                 <td className="py-3 px-6 text-right font-bold text-emerald-600 min-w-30">
-                                                    ${Number(item.precio_cobrado).toFixed(2)}
+                                                    ${Number(Number(item.checkin_en_periodo) === 1 ? item.precio_cobrado || 0 : 0).toFixed(2)}
                                                 </td>
                                             </tr>
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan="5" className="py-12 text-center text-gray-400 text-sm">
+                                            <td colSpan="7" className="py-12 text-center text-gray-400 text-sm">
                                                 No se encontraron estancias registradas en este periodo.
                                             </td>
                                         </tr>
                                     )}
                                 </tbody>
+                                <tfoot>
+                                    <tr className="bg-gray-50 border-t-2 border-gray-200 font-bold">
+                                        <td colSpan="6" className="py-3 px-6 text-right text-gray-700">Total de ingresos del periodo</td>
+                                        <td className="py-3 px-6 text-right text-emerald-700">${Number(resumen.ingresos_totales || 0).toFixed(2)}</td>
+                                    </tr>
+                                </tfoot>
                             </table>
                         </div>
                     </div>

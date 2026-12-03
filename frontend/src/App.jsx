@@ -41,12 +41,12 @@ function App() {
           </ProtectedRoute>} />
 
         <Route path='/dashboard/administrador/reportes' element={
-          <ProtectedRoute rolPermitido='admin'>
+          <ProtectedRoute rolPermitido={['admin', 'superadmin']}>
             <AdminReportes />
           </ProtectedRoute>} />
 
         <Route path='/dashboard/auditoria-limpiezas' element={
-          <ProtectedRoute rolPermitido={['admin', 'supervisor']}>
+          <ProtectedRoute rolPermitido={['admin', 'superadmin', 'supervisor']}>
             <AuditoriaLimpiezas />
           </ProtectedRoute>
         }/>
@@ -79,12 +79,17 @@ function App() {
           </ProtectedRoute>} />
 
         <Route path='/dashboard/administrador' element={
-          <ProtectedRoute rolPermitido='admin'>
+          <ProtectedRoute rolPermitido={['admin', 'superadmin']}>
+            <AdminDashboard />
+          </ProtectedRoute>} />
+
+        <Route path='/dashboard/superadmin' element={
+          <ProtectedRoute rolPermitido='superadmin'>
             <AdminDashboard />
           </ProtectedRoute>} />
         
-        <Route path='/dashboard/administrador/usuarios' element={
-          <ProtectedRoute rolPermitido='admin'>
+        <Route path='/dashboard/superadmin/usuarios' element={
+          <ProtectedRoute rolPermitido='superadmin'>
             <GestionUsuarios />
           </ProtectedRoute>
         }/>

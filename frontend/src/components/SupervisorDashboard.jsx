@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import api from "../services/api";
 import Sidebar from "./Sidebar";
 import {
-    Plus,
     Wrench,
     CalendarCheck,
     DoorOpen,
@@ -28,15 +27,7 @@ export default function SupervisorDashboard() {
     const [mantenimientoCount, setMantenimientoCount] = useState('');
     const [limpiezaSemanalCount, setLimpiezaSemanalCount] = useState('');
     const [habitaciones, setHabitaciones] = useState([]);
-
-    /* Estados para el formulario de nueva habitación */
-    const [numHabitacion, setNumHabitacion] = useState('');
-    const [tipo, setTipo] = useState('');
-    const [precioBase, setPrecioBase] = useState('');
-    const [estadoHabitacion, setEstadoHabitacion] = useState('LIBRE_LIMPIA');
-
-    /* Estado para modal de agregar habitación */
-    const [isOpen, setIsOpen] = useState(false);
+    const [estadoCargaHabitaciones, setEstadoCargaHabitaciones] = useState('cargando');
 
     /* Estado para el modal estilizado de confirmación operativa con motivo */
     const [modalOperativo, setModalOperativo] = useState({
@@ -56,6 +47,9 @@ export default function SupervisorDashboard() {
         try {
             const respuesta = await api.get('/habitaciones');
             let lista = respuesta.data.habitaciones;
+            if (!Array.isArray(lista)) {
+                throw new Error('La respuesta de habitaciones no tiene el formato esperado.');
+            }
 
             const ahora = new Date();
             const fechaHoy = ahora.toISOString().split('T')[0];
@@ -85,10 +79,14 @@ export default function SupervisorDashboard() {
             if (huboCambios) {
                 const resActualizada = await api.get('/habitaciones');
                 lista = resActualizada.data.habitaciones;
+                if (!Array.isArray(lista)) {
+                    throw new Error('La respuesta de habitaciones no tiene el formato esperado.');
+                }
             }
 
             setTotalHabitaciones(lista.length);
             setHabitaciones(lista);
+            setEstadoCargaHabitaciones('ok');
             setLibreLimpia(lista.filter(h => h.estado === 'LIBRE_LIMPIA').length);
             setLibreSucia(lista.filter(h => h.estado === 'LIBRE_SUCIA').length);
             setOcupada(lista.filter(h => h.estado === 'OCUPADA').length);
@@ -97,6 +95,9 @@ export default function SupervisorDashboard() {
             setLimpiezaSemanalCount(lista.filter(h => h.estado === 'LIMPIEZA_SEMANAL').length);
         } catch (error) {
             console.error('Error al obtener las habitaciones', error);
+            setEstadoCargaHabitaciones((estadoActual) => (
+                estadoActual === 'cargando' ? 'error' : estadoActual
+            ));
         }
     };
 
@@ -140,28 +141,6 @@ export default function SupervisorDashboard() {
         }
     };
 
-    const handleAgregarHabitacion = async (e) => {
-        e.preventDefault();
-        try {
-            await api.post('/habitaciones', {
-                num_habitacion: numHabitacion,
-                tipo: tipo,
-                precio_base: precioBase,
-                estado: estadoHabitacion
-            });
-
-            setIsOpen(false);
-            setNumHabitacion('');
-            setTipo('');
-            setPrecioBase('');
-            setEstadoHabitacion('LIBRE_LIMPIA');
-            obtenerHabitaciones();
-        } catch (error) {
-            console.error('Error al registrar la habitación', error);
-            alert('No se pudo registrar la habitación');
-        }
-    };
-
     const habitacionesFiltradas = habitaciones.filter((h) => {
         const coincideBusqueda = h.num_habitacion.toString().toLowerCase().includes(busqueda.toLowerCase());
 
@@ -180,7 +159,7 @@ export default function SupervisorDashboard() {
         <div className="min-h-screen bg-gray-100 flex">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-24 md:pb-0`}>                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200">
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200">
                 <div>
                     <h1 className="text-lg font-semibold text-gray-800">Panel de Supervisor</h1>
                 </div>
@@ -192,7 +171,7 @@ export default function SupervisorDashboard() {
             </header>
 
             {/* TARJETAS RESUMEN */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 py-8 px-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 py-8 px-5">
                 <div className="flex flex-col gap-4 rounded-xl border border-gray-200 shadow-sm bg-white p-5">
                     <div className="flex items-center justify-between">
                         <div>
@@ -269,10 +248,6 @@ export default function SupervisorDashboard() {
             <div className="px-5 mb-10">
                 <div className="flex justify-between items-center mb-5">
                     <h3 className="text-xl font-bold text-gray-800">Listado de Habitaciones y Control Operativo</h3>
-                    <button onClick={() => setIsOpen(true)} className='flex gap-2 px-4 py-2.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-300 font-medium text-sm transition cursor-pointer'>
-                        <Plus className="w-5 h-5" />
-                        <span>Agregar Habitación</span>
-                    </button>
                 </div>
 
                 <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm mb-6 flex flex-col md:flex-row gap-4 justify-between items-center">
@@ -296,8 +271,31 @@ export default function SupervisorDashboard() {
                     </div>
                 </div>
 
+                {estadoCargaHabitaciones === 'ok' && habitaciones.length > 0 && Number(libreLimpia) === 0 && (
+                    <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-amber-800" role="status">
+                        <DoorOpen className="w-5 h-5 shrink-0" />
+                        No hay habitaciones disponibles para check-in por el momento.
+                    </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4">
-                    {habitacionesFiltradas.length > 0 ? (
+                    {estadoCargaHabitaciones === 'cargando' ? (
+                        <div className="col-span-full bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500 shadow-sm" role="status">
+                            Cargando habitaciones...
+                        </div>
+                    ) : estadoCargaHabitaciones === 'error' ? (
+                        <div className="col-span-full bg-white border border-red-200 rounded-2xl p-8 text-center shadow-sm" role="alert">
+                            <DoorOpen className="w-8 h-8 text-red-500 mx-auto mb-2" />
+                            <p className="font-semibold text-gray-800">No se pudieron cargar las habitaciones.</p>
+                            <button
+                                type="button"
+                                onClick={obtenerHabitaciones}
+                                className="mt-3 text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                            >
+                                Intentar de nuevo
+                            </button>
+                        </div>
+                    ) : habitacionesFiltradas.length > 0 ? (
                         habitacionesFiltradas.map((h) => (
                             <div
                                 key={h.id}
@@ -376,7 +374,17 @@ export default function SupervisorDashboard() {
                         ))
                     ) : (
                         <div className="col-span-full py-10 text-center bg-white rounded-2xl border border-gray-200">
-                            <p className="text-gray-500 text-sm">No se encontraron habitaciones con los filtros seleccionados.</p>
+                            <DoorOpen className="w-10 h-10 text-gray-400 mx-auto mb-3" />
+                            <p className="font-semibold text-gray-800">
+                                {habitaciones.length === 0
+                                    ? 'No hay habitaciones disponibles por el momento.'
+                                    : 'No se encontraron habitaciones con los filtros seleccionados.'}
+                            </p>
+                            <p className="text-sm text-gray-500 mt-1">
+                                {habitaciones.length === 0
+                                    ? 'Cuando haya habitaciones disponibles, aparecerán aquí.'
+                                    : 'Prueba cambiando el filtro o el número de habitación.'}
+                            </p>
                         </div>
                     )}
                 </div>
@@ -443,83 +451,6 @@ export default function SupervisorDashboard() {
                 </div>
             )}
 
-            {isOpen && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
-                        <div className="flex justify-between items-center mb-4">
-                            <h2 className="text-xl font-bold text-gray-900">Agregar Habitación</h2>
-                            <button onClick={() => setIsOpen(false)} className="text-gray-500 hover:text-gray-700 font-bold text-lg cursor-pointer">✕</button>
-                        </div>
-
-                        <form onSubmit={handleAgregarHabitacion} className="flex flex-col gap-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Número de Habitación</label>
-                                <input
-                                    type="text"
-                                    value={numHabitacion}
-                                    onChange={(e) => setNumHabitacion(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none focus:border-blue-500"
-                                    required
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Tipo de Habitación</label>
-                                <input
-                                    type="text"
-                                    value={tipo}
-                                    onChange={(e) => setTipo(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none focus:border-blue-500"
-                                    required
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Precio Base</label>
-                                <input
-                                    type="number"
-                                    value={precioBase}
-                                    onChange={(e) => setPrecioBase(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none focus:border-blue-500"
-                                    required
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Estado Inicial</label>
-                                <select
-                                    value={estadoHabitacion}
-                                    onChange={(e) => setEstadoHabitacion(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none focus:border-blue-500 bg-white cursor-pointer"
-                                >
-                                    <option value="LIBRE_LIMPIA">Limpia (Disponible)</option>
-                                    <option value="LIBRE_SUCIA">Sucia</option>
-                                    <option value="OCUPADA">Ocupada</option>
-                                    <option value="RESERVADA">Reservada</option>
-                                    <option value="MANTENIMIENTO">Mantenimiento</option>
-                                    <option value="LIMPIEZA_SEMANAL">Limpieza Semanal</option>
-                                </select>
-                            </div>
-
-                            <div className="flex justify-end gap-3 mt-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium text-sm cursor-pointer"
-                                >
-                                    Cancelar
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-sm cursor-pointer"
-                                >
-                                    Guardar Habitación
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
             </div>
         </div>
     );

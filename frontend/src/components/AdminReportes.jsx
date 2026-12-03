@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
 import Sidebar from "./Sidebar";
-import { DollarSign, FileText, Filter, BedDouble, ShieldCheck, Calendar, Download } from 'lucide-react';
+import formatearFolio from "../utils/formatearFolio";
+import DetallesObservaciones from "./DetallesObservaciones";
+import { DollarSign, FileText, Filter, BedDouble, ShieldCheck, Calendar, Download, LogIn, LogOut } from 'lucide-react';
 
 export default function AdminReportes() {
     const [nombreUsuario, setNombreUsuario] = useState('');
@@ -11,9 +13,10 @@ export default function AdminReportes() {
     const [periodo, setPeriodo] = useState('dia');
     const [fechaInicio, setFechaInicio] = useState('');
     const [fechaFin, setFechaFin] = useState('');
-    const [resumen, setResumen] = useState({ total_estancias: 0, ingresos_totales: 0 });
+    const [resumen, setResumen] = useState({ total_estancias: 0, check_ins: 0, check_outs: 0, ingresos_totales: 0 });
     const [detalle, setDetalle] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [exportando, setExportando] = useState(false);
 
     useEffect(() => {
         const usuarioGuardado = localStorage.getItem('usuario');
@@ -59,40 +62,37 @@ export default function AdminReportes() {
         cargarReporte('personalizado', fechaInicio, fechaFin);
     };
 
-    const exportarAExcel = () => {
+    const exportarAExcel = async () => {
         if (detalle.length === 0) {
             alert("No hay datos financieros para exportar en este periodo.");
             return;
         }
 
-        let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-        csvContent += "ID Renta,Habitacion,Fecha de Transaccion,Estado,Monto Recaudado\n";
-
-        detalle.forEach(item => {
-            const id = item.id || '';
-            const hab = `Hab. ${item.num_habitacion}`;
-            const fecha = item.created_at ? new Date(item.created_at).toLocaleString('es-MX') : '';
-            const estado = item.estado || '';
-            const monto = item.precio_cobrado || 0;
-
-            csvContent += `"${id}","${hab}","${fecha}","${estado}","$${Number(monto).toFixed(2)}"\n`;
-        });
-
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `Reporte_Financiero_${periodo}_${new Date().toISOString().slice(0, 10)}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        setExportando(true);
+        try {
+            const { default: exportarReporteExcel } = await import("../utils/exportarReporteExcel");
+            await exportarReporteExcel({
+                detalle,
+                resumen,
+                periodo,
+                fechaInicio,
+                fechaFin,
+                nombreArchivo: `Reporte_Financiero_${periodo}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+            });
+        } catch (error) {
+            console.error('Error al generar el reporte de Excel:', error);
+            alert('No se pudo generar el archivo de Excel.');
+        } finally {
+            setExportando(false);
+        }
     };
 
     return (
         <div className="min-h-screen bg-gray-100 flex font-sans">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} />
 
-            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} pb-24 md:pb-0`}>
-                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200 shadow-sm">
+            <div className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>
+                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200 shadow-sm">
                     <h1 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
                         <ShieldCheck className="w-5 h-5 text-indigo-600" /> Reportes Financieros y Administrativos
                     </h1>
@@ -162,14 +162,15 @@ export default function AdminReportes() {
                         {/* Botón de Exportar a Excel */}
                         <button
                             onClick={exportarAExcel}
-                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                            disabled={exportando || loading}
+                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait shadow-sm"
                         >
-                            <Download className="w-4 h-4" /> Exportar Reporte a Excel
+                            <Download className="w-4 h-4" /> {exportando ? 'Generando archivo Excel...' : 'Exportar Reporte a Excel'}
                         </button>
                     </div>
 
                     {/* Tarjetas de Resumen */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
                             <div>
                                 <p className="text-xs font-semibold text-gray-500 uppercase">Total Estancias del Periodo</p>
@@ -189,6 +190,24 @@ export default function AdminReportes() {
                                 <DollarSign className="w-6 h-6" />
                             </div>
                         </div>
+                        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase">Check-ins del periodo</p>
+                                <p className="text-3xl font-black text-blue-700 mt-1">{resumen.check_ins || 0}</p>
+                            </div>
+                            <div className="w-12 h-12 bg-blue-50 text-blue-700 rounded-2xl flex items-center justify-center">
+                                <LogIn className="w-6 h-6" />
+                            </div>
+                        </div>
+                        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase">Check-outs del periodo</p>
+                                <p className="text-3xl font-black text-amber-600 mt-1">{resumen.check_outs || 0}</p>
+                            </div>
+                            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center">
+                                <LogOut className="w-6 h-6" />
+                            </div>
+                        </div>
                     </div>
 
                     {/* Tabla de Registros */}
@@ -202,31 +221,50 @@ export default function AdminReportes() {
                             </span>
                         </div>
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse">
+                            <table className="w-full min-w-[920px] text-left border-collapse">
                                 <thead>
                                     <tr className="bg-gray-50 text-gray-600 text-xs uppercase border-b border-gray-200">
+                                        <th className="py-3 px-6">Folio</th>
                                         <th className="py-3 px-6">Habitación</th>
-                                        <th className="py-3 px-6">Fecha de Transacción</th>
+                                        <th className="py-3 px-6">Check-in</th>
+                                        <th className="py-3 px-6">Check-out</th>
                                         <th className="py-3 px-6">Estado</th>
-                                        <th className="py-3 px-6 text-right">Monto Recaudado</th>
+                                        <th className="py-3 px-6">Detalles</th>
+                                        <th className="py-3 px-6 text-right">Monto de estancia</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200 text-sm">
                                     {loading ? (
-                                        <tr><td colSpan="4" className="py-6 text-center text-gray-500">Cargando datos...</td></tr>
+                                        <tr><td colSpan="7" className="py-6 text-center text-gray-500">Cargando datos...</td></tr>
                                     ) : detalle.length > 0 ? (
                                         detalle.map((item) => (
                                             <tr key={item.id} className="hover:bg-gray-50">
-                                                <td className="py-3 px-6 font-bold text-gray-800">Hab. {item.num_habitacion}</td>
+                                                <td className="py-3 px-6 font-bold text-indigo-700">{formatearFolio(item.id)}</td>
+                                                <td className="py-3 px-6 font-bold text-gray-800">Habitación {item.num_habitacion || 'N/D'}</td>
                                                 <td className="py-3 px-6 text-xs text-gray-600">{new Date(item.created_at).toLocaleString('es-MX')}</td>
+                                                <td className="py-3 px-6 text-xs text-gray-600">{item.fecha_checkout ? new Date(item.fecha_checkout).toLocaleString('es-MX') : 'En curso'}</td>
                                                 <td className="py-3 px-6"><span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">{item.estado}</span></td>
-                                                <td className="py-3 px-6 text-right font-bold text-emerald-600">${Number(item.precio_cobrado).toFixed(2)}</td>
+                                                <td className="py-3 px-6">
+                                                    <DetallesObservaciones
+                                                        numeroHabitacion={item.num_habitacion}
+                                                        observaciones={item.observaciones || item.vehiculo}
+                                                    />
+                                                </td>
+                                                <td className="py-3 px-6 text-right font-bold text-emerald-600">
+                                                    ${Number(Number(item.checkin_en_periodo) === 1 ? item.precio_cobrado || 0 : 0).toFixed(2)}
+                                                </td>
                                             </tr>
                                         ))
                                     ) : (
-                                        <tr><td colSpan="4" className="py-8 text-center text-gray-400">No existen movimientos en este periodo.</td></tr>
+                                        <tr><td colSpan="7" className="py-8 text-center text-gray-400">No existen movimientos en este periodo.</td></tr>
                                     )}
                                 </tbody>
+                                <tfoot>
+                                    <tr className="bg-gray-50 border-t-2 border-gray-200 font-bold">
+                                        <td colSpan="6" className="py-3 px-6 text-right text-gray-700">Total de ingresos del periodo</td>
+                                        <td className="py-3 px-6 text-right text-emerald-700">${Number(resumen.ingresos_totales || 0).toFixed(2)}</td>
+                                    </tr>
+                                </tfoot>
                             </table>
                         </div>
                     </div>

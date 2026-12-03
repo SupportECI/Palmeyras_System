@@ -71,12 +71,12 @@ export default function ListaReservaciones() {
     return (
         <div className="min-h-screen bg-gray-100 flex">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} />
-            <div className={`flex-1 ${isCollapsed ? 'ml-20' : 'ml-64'} p-6 transition-all duration-300`}>
+            <div className={`flex-1 min-w-0 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} p-4 sm:p-6 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>
                 <h1 className="text-2xl font-bold text-gray-800 mb-1">Reservaciones Programadas</h1>
                 <p className="text-xs text-gray-500 mb-6">Selecciona una fecha en el calendario para consultar las habitaciones apartadas.</p>
 
                 {/* CONTENEDOR DEL CALENDARIO INTERACTIVO */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-6">
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5 mb-6">
                     <div className="flex justify-between items-center mb-4">
                         <h2 className="text-sm font-bold text-gray-800 capitalize">{nombreMesAnio}</h2>
                         <div className="flex gap-1">
@@ -140,7 +140,8 @@ export default function ListaReservaciones() {
 
                 {/* TABLA DE RESULTADOS */}
                 <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                    <table className="w-full text-left border-collapse">
+                    <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-left border-collapse">
                         <thead>
                             <tr className="bg-gray-50 border-b border-gray-200 text-xs font-semibold text-gray-600">
                                 <th className="p-4">Habitación</th>
@@ -170,6 +171,7 @@ export default function ListaReservaciones() {
                             )}
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         </div>

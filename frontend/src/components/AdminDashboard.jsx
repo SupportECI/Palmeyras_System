@@ -4,6 +4,11 @@ import Sidebar from "./Sidebar";
 import { Trash, Edit, Plus, BedSingle, DoorOpen, BrushCleaning, Ban, Wrench, Sparkles, AlertTriangle } from 'lucide-react';
 
 export default function AdminDashboard() {
+    const [rolUsuario] = useState(() => {
+        const usuarioGuardado = localStorage.getItem('usuario');
+        return usuarioGuardado ? JSON.parse(usuarioGuardado).rol?.toLowerCase() : '';
+    });
+    const esSuperAdmin = rolUsuario === 'superadmin';
     const [nombreUsuario] = useState(() => {
         const usuarioGuardado = localStorage.getItem('usuario');
         if (usuarioGuardado) {
@@ -14,6 +19,7 @@ export default function AdminDashboard() {
     });
 
     const [habitaciones, setHabitaciones] = useState([]);
+    const [estadoCargaHabitaciones, setEstadoCargaHabitaciones] = useState('cargando');
     const [totalHabitaciones, setTotalHabitaciones] = useState(0);
     const [libreLimpia, setLibreLimpia] = useState(0);
     const [libreSucia, setLibreSucia] = useState(0);
@@ -54,9 +60,13 @@ export default function AdminDashboard() {
         try {
             const respuesta = await api.get('/habitaciones');
             const lista = respuesta.data.habitaciones;
+            if (!Array.isArray(lista)) {
+                throw new Error('La respuesta de habitaciones no tiene el formato esperado.');
+            }
 
             setTotalHabitaciones(lista.length);
             setHabitaciones(lista);
+            setEstadoCargaHabitaciones('ok');
             setLibreLimpia(lista.filter(h => h.estado === 'LIBRE_LIMPIA').length);
             setLibreSucia(lista.filter(h => h.estado === 'LIBRE_SUCIA').length);
             setOcupada(lista.filter(h => h.estado === 'OCUPADA').length);
@@ -65,6 +75,9 @@ export default function AdminDashboard() {
             setLimpiezaSemanal(lista.filter(h => h.estado === 'LIMPIEZA_SEMANAL').length);
         } catch (error) {
             console.error('Error al obtener habitaciones', error);
+            setEstadoCargaHabitaciones((estadoActual) => (
+                estadoActual === 'cargando' ? 'error' : estadoActual
+            ));
         }
     };
 
@@ -207,13 +220,15 @@ export default function AdminDashboard() {
         <div className="min-h-screen bg-gray-100 flex">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-24 md:pb-0`}>                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200">
-                <h1 className="text-lg font-semibold text-gray-800">Panel de Administrador (Control Total)</h1>
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200">
+                <h1 className="text-lg font-semibold text-gray-800">
+                    {esSuperAdmin ? 'Panel de Superadministrador' : 'Panel de Administrador'}
+                </h1>
                 <span className="text-sm text-gray-600">Bienvenido, {nombreUsuario || "Administrador"}</span>
             </header>
 
                 {/* TARJETAS DE RESUMEN */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 py-8 px-5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4 py-8 px-5">
                     <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between">
                         <div>
                             <p className="text-xs font-medium text-gray-600">Totales</p>
@@ -261,10 +276,12 @@ export default function AdminDashboard() {
                 <div className="px-5 mb-10">
                     <div className="flex justify-between items-center mb-5">
                         <h3 className="text-xl font-bold text-gray-800">Administración de Habitaciones</h3>
-                        <button onClick={() => setIsOpen(true)} className='flex gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-medium text-sm transition shadow-sm cursor-pointer'>
-                            <Plus className="w-5 h-5" />
-                            <span>Agregar Habitación</span>
-                        </button>
+                        {esSuperAdmin && (
+                            <button onClick={() => setIsOpen(true)} className='flex gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-medium text-sm transition shadow-sm cursor-pointer'>
+                                <Plus className="w-5 h-5" />
+                                <span>Agregar Habitación</span>
+                            </button>
+                        )}
                     </div>
 
                     <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm mb-6 flex flex-col md:flex-row gap-4 justify-between items-center">
@@ -288,8 +305,32 @@ export default function AdminDashboard() {
                         </div>
                     </div>
 
+                    {estadoCargaHabitaciones === 'ok' && habitaciones.length > 0 && libreLimpia === 0 && (
+                        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-2 text-sm text-amber-800" role="status">
+                            <AlertTriangle className="w-5 h-5 shrink-0" />
+                            No hay habitaciones disponibles para check-in por el momento.
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                        {habitacionesFiltradas.map((h) => (
+                        {estadoCargaHabitaciones === 'cargando' ? (
+                            <div className="col-span-full bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500 shadow-sm" role="status">
+                                Cargando habitaciones...
+                            </div>
+                        ) : estadoCargaHabitaciones === 'error' ? (
+                            <div className="col-span-full bg-white border border-red-200 rounded-2xl p-8 text-center shadow-sm" role="alert">
+                                <AlertTriangle className="w-8 h-8 text-red-500 mx-auto mb-2" />
+                                <p className="font-semibold text-gray-800">No se pudieron cargar las habitaciones.</p>
+                                <button
+                                    type="button"
+                                    onClick={obtenerHabitaciones}
+                                    className="mt-3 text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                                >
+                                    Intentar de nuevo
+                                </button>
+                            </div>
+                        ) : habitacionesFiltradas.length > 0 ? (
+                            habitacionesFiltradas.map((h) => (
                             <div key={h.id} className={`bg-white p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col justify-between transition-all ${idBorrando === h.id ? 'opacity-0 scale-90' : 'opacity-100'}`}>
                                 <div>
                                     <div className="flex justify-between items-center mb-3">
@@ -319,7 +360,7 @@ export default function AdminDashboard() {
                                 </div>
 
                                 {/* BOTONES DE EDITAR Y ELIMINAR */}
-                                <div className="mt-4 pt-2 border-t border-gray-100 flex justify-end gap-1">
+                                {esSuperAdmin && <div className="mt-4 pt-2 border-t border-gray-100 flex justify-end gap-1">
                                     <button
                                         onClick={() => abrirModalEditar(h)}
                                         className="p-1.5 text-orange-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition cursor-pointer"
@@ -334,14 +375,29 @@ export default function AdminDashboard() {
                                     >
                                         <Trash className="w-4 h-4" />
                                     </button>
-                                </div>
+                                </div>}
                             </div>
-                        ))}
+                            ))
+                        ) : (
+                            <div className="col-span-full bg-white border border-gray-200 rounded-2xl p-8 sm:p-10 text-center shadow-sm">
+                                <DoorOpen className="w-10 h-10 text-gray-400 mx-auto mb-3" />
+                                <p className="font-semibold text-gray-800">
+                                    {habitaciones.length === 0
+                                        ? 'No hay habitaciones disponibles por el momento.'
+                                        : 'No se encontraron habitaciones con los filtros seleccionados.'}
+                                </p>
+                                <p className="text-sm text-gray-500 mt-1">
+                                    {habitaciones.length === 0
+                                        ? 'Cuando haya habitaciones disponibles, aparecerán aquí.'
+                                        : 'Prueba cambiando el filtro o el número de habitación.'}
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
 
                 {/* MODAL DE EDITAR HABITACIÓN */}
-                {modalEditarOpen && habitacionAEditar && (
+                {esSuperAdmin && modalEditarOpen && habitacionAEditar && (
                     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                         <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
                             <h2 className="text-xl font-bold text-gray-900 mb-4">Editar Habitación {habitacionAEditar.num_habitacion}</h2>
@@ -400,7 +456,7 @@ export default function AdminDashboard() {
                 )}
 
                 {/* MODAL DE CONFIRMACIÓN DE ELIMINACIÓN */}
-                {modalEliminarOpen && habitacionAEliminar && (
+                {esSuperAdmin && modalEliminarOpen && habitacionAEliminar && (
                     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                         <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl flex flex-col items-center text-center">
                             <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mb-3">
@@ -476,7 +532,7 @@ export default function AdminDashboard() {
                 )}
 
                 {/* MODAL PARA AGREGAR HABITACIÓN */}
-                {isOpen && (
+                {esSuperAdmin && isOpen && (
                     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                         <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
                             <h2 className="text-xl font-bold text-gray-900 mb-4">Agregar Habitación</h2>

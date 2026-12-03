@@ -6,6 +6,13 @@ import { Users, UserPlus, Pencil, Trash2, AlertTriangle, CheckCircle2, X } from 
 export default function GestionUsuarios() {
     const [isCollapsed, setIsCollapsed] = useState(false);
     const [usuarios, setUsuarios] = useState([]);
+    const [usuarioActualId] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem('usuario') || 'null')?.id ?? null;
+        } catch {
+            return null;
+        }
+    });
 
     // Estados para el modal de registrar usuario
     const [modalUserOpen, setModalUserOpen] = useState(false);
@@ -151,7 +158,7 @@ export default function GestionUsuarios() {
             setNotificacionModal({
                 isOpen: true,
                 tipo: 'error',
-                mensaje: 'No se pudo eliminar el usuario del sistema.'
+                mensaje: error.response?.data?.message || 'No se pudo eliminar el usuario del sistema.'
             });
         }
     };
@@ -160,27 +167,27 @@ export default function GestionUsuarios() {
         <div className="min-h-screen bg-gray-100 flex">
             <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} rol="admin" />
 
-            <div className={`flex-1 ${isCollapsed ? 'ml-0 md:ml-20' : 'ml-0 md:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-24 md:pb-0`}>                <header className="bg-white text-black flex items-center justify-between h-16 px-6 border-b border-gray-200">
+            <div className={`flex-1 ${isCollapsed ? 'ml-0 lg:ml-20' : 'ml-0 lg:ml-64'} flex flex-col min-w-0 transition-all duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0`}>                <header className="bg-white text-black flex flex-wrap items-center justify-between min-h-16 h-auto px-4 sm:px-6 py-3 gap-3 border-b border-gray-200">
                 <h1 className="text-lg font-semibold text-gray-800">Gestión de Usuarios y Personal</h1>
             </header>
 
-                <div className="p-6">
-                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                        <div className="flex justify-between items-center mb-6">
+                <div className="p-4 sm:p-6">
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-6">
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-5 sm:mb-6">
                             <div>
                                 <h3 className="text-base font-bold text-gray-800">Personal Registrado en el Sistema</h3>
                                 <p className="text-xs text-gray-500">Cree cuentas, edite la información o revoque accesos al personal.</p>
                             </div>
                             <button
                                 onClick={() => setModalUserOpen(true)}
-                                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                                className="w-full sm:w-auto justify-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
                             >
                                 <UserPlus className="w-4 h-4" /> Registrar Empleado
                             </button>
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
+                            <table className="w-full min-w-[640px] text-left border-collapse text-xs">
                                 <thead>
                                     <tr className="bg-gray-50 border-b border-gray-200 text-gray-600">
                                         <th className="p-3">Nombre</th>
@@ -202,6 +209,7 @@ export default function GestionUsuarios() {
                                                 <td className="p-3 text-gray-500">{u.email || u.correo}</td>
                                                 <td className="p-3">
                                                     <span className={`px-2.5 py-1 rounded-lg font-semibold text-xs uppercase ${u.rol?.toLowerCase() === 'admin' ? 'bg-red-50 text-red-700 border border-red-200' :
+                                                        u.rol?.toLowerCase() === 'superadmin' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' :
                                                             u.rol?.toLowerCase() === 'supervisor' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                                                                 u.rol?.toLowerCase() === 'recepcion' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
                                                                     'bg-purple-50 text-purple-700 border border-purple-200'
@@ -220,8 +228,9 @@ export default function GestionUsuarios() {
                                                         </button>
                                                         <button
                                                             onClick={() => abrirModalEliminar(u)}
-                                                            className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition cursor-pointer"
-                                                            title="Eliminar usuario"
+                                                            disabled={Number(u.id) === Number(usuarioActualId)}
+                                                            className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                            title={Number(u.id) === Number(usuarioActualId) ? 'No puede eliminar su propia cuenta' : 'Eliminar usuario'}
                                                         >
                                                             <Trash2 className="w-4 h-4" />
                                                         </button>
@@ -258,7 +267,7 @@ export default function GestionUsuarios() {
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">Contraseña</label>
-                                    <input type="password" value={nuevaPassword} onChange={(e) => setNuevaPassword(e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500" required />
+                                    <input type="password" value={nuevaPassword} onChange={(e) => setNuevaPassword(e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500" minLength={8} required />
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">Rol / Puesto en el Hotel</label>
@@ -267,6 +276,7 @@ export default function GestionUsuarios() {
                                         <option value="recamarista">Recamarista</option>
                                         <option value="supervisor">Supervisor</option>
                                         <option value="admin">Administrador</option>
+                                        <option value="superadmin">Superadministrador</option>
                                     </select>
                                 </div>
 
@@ -297,15 +307,16 @@ export default function GestionUsuarios() {
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">Nueva Contraseña (Opcional)</label>
-                                    <input type="password" placeholder="Dejar en blanco para mantener la actual" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500" />
+                                    <input type="password" placeholder="Dejar en blanco para mantener la actual" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500" minLength={8} />
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-gray-700 mb-1">Rol / Puesto en el Hotel</label>
-                                    <select value={editRol} onChange={(e) => setEditRol(e.target.value)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white cursor-pointer">
+                                    <select value={editRol} onChange={(e) => setEditRol(e.target.value)} disabled={Number(usuarioEditandoId) === Number(usuarioActualId)} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white cursor-pointer disabled:bg-gray-100 disabled:cursor-not-allowed">
                                         <option value="recepcion">Recepción</option>
                                         <option value="recamarista">Recamarista</option>
                                         <option value="supervisor">Supervisor</option>
                                         <option value="admin">Administrador</option>
+                                        <option value="superadmin">Superadministrador</option>
                                     </select>
                                 </div>
 
