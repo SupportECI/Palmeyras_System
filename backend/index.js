@@ -1,7 +1,9 @@
 const express = require('express');
+require('dotenv').config();
 const mysql = require('mysql2/promise');
 const cors = require('cors');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const path = require('path');
 
 const app = express();
@@ -24,6 +26,7 @@ app.use(express.static(rutaFrontend));
 // Conexión a la base de datos mediante pool
 const db = mysql.createPool({
     host: process.env.DB_HOST || 'localhost',
+    port: Number(process.env.DB_PORT) || 3307,
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'hotel_palmeyras',
@@ -31,6 +34,53 @@ const db = mysql.createPool({
     connectionLimit: 10,
     queueLimit: 0
 });
+
+const sesiones = new Map();
+const DURACION_SESION_MS = 12 * 60 * 60 * 1000;
+const NOMBRE_COOKIE_SESION = 'hotel_session';
+const atributosCookie = `Path=/; HttpOnly; SameSite=Lax${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`;
+
+function obtenerTokenSesion(req) {
+    const cookie = req.headers.cookie || '';
+    const sesion = cookie.split(';').map(parte => parte.trim()).find(parte => parte.startsWith(`${NOMBRE_COOKIE_SESION}=`));
+    return sesion ? sesion.slice(NOMBRE_COOKIE_SESION.length + 1) : null;
+}
+
+async function requireAuth(req, res, next) {
+    const token = obtenerTokenSesion(req);
+    const sesion = token && sesiones.get(token);
+
+    if (!sesion || sesion.expiraEn <= Date.now()) {
+        if (token) sesiones.delete(token);
+        return res.status(401).json({ success: false, message: 'La sesión no es válida o expiró.' });
+    }
+
+    try {
+        const [usuarios] = await db.query('SELECT id, rol FROM usuarios WHERE id = ?', [sesion.usuarioId]);
+        if (usuarios.length === 0) {
+            sesiones.delete(token);
+            return res.status(401).json({ success: false, message: 'La cuenta ya no está disponible.' });
+        }
+
+        req.usuario = {
+            id: usuarios[0].id,
+            rol: String(usuarios[0].rol).toLowerCase()
+        };
+        next();
+    } catch (err) {
+        console.error('Error al validar la sesión:', err);
+        return res.status(500).json({ success: false, message: 'No se pudo validar la sesión.' });
+    }
+}
+
+function requireRoles(...rolesPermitidos) {
+    return (req, res, next) => {
+        if (!req.usuario || !rolesPermitidos.includes(req.usuario.rol)) {
+            return res.status(403).json({ success: false, message: 'No tiene permisos para realizar esta acción.' });
+        }
+        next();
+    };
+}
 
 // Verificamos que el Pool responda correctamente al arrancar
 async function verificarConexion() {
@@ -69,6 +119,16 @@ app.post('/api/login', async (req, res) => {
             return res.status(401).json({ success: false, message: "Contraseña incorrecta" });
         }
 
+        const token = crypto.randomBytes(32).toString('base64url');
+        for (const [tokenExistente, sesion] of sesiones) {
+            if (sesion.expiraEn <= Date.now()) sesiones.delete(tokenExistente);
+        }
+        sesiones.set(token, {
+            usuarioId: usuario.id,
+            expiraEn: Date.now() + DURACION_SESION_MS
+        });
+        res.setHeader('Set-Cookie', `${NOMBRE_COOKIE_SESION}=${encodeURIComponent(token)}; ${atributosCookie}; Max-Age=${DURACION_SESION_MS / 1000}`);
+
         // Si todo es correcto, devolvemos el usuario y su rol
         return res.status(200).json({
             success: true,
@@ -86,6 +146,15 @@ app.post('/api/login', async (req, res) => {
         return res.status(500).json({ success: false, message: "Error en el servidor: " + err.message });
     }
 });
+
+app.post('/api/logout', (req, res) => {
+    const token = obtenerTokenSesion(req);
+    if (token) sesiones.delete(token);
+    res.setHeader('Set-Cookie', `${NOMBRE_COOKIE_SESION}=; ${atributosCookie}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`);
+    return res.status(200).json({ success: true, message: 'Sesión cerrada correctamente.' });
+});
+
+app.use('/api', requireAuth);
 
 // Obtener habitaciones y evaluar de forma automática el bloqueo de 2 horas antes de una reserva
 app.get('/api/habitaciones', async (req, res) => {
@@ -107,7 +176,7 @@ app.get('/api/habitaciones', async (req, res) => {
 });
 
 // Crear habitación (Admin / Supervisor)
-app.post('/api/habitaciones', async (req, res) => {
+app.post('/api/habitaciones', requireRoles('superadmin'), async (req, res) => {
     try {
         const { num_habitacion, tipo, precio_base, estado } = req.body;
         const sql = "INSERT INTO habitaciones (num_habitacion, tipo, precio_base, estado) VALUES (?, ?, ?, ?)";
@@ -119,7 +188,7 @@ app.post('/api/habitaciones', async (req, res) => {
 });
 
 // Eliminar habitación (Exclusivo Administrador)
-app.delete('/api/habitaciones/:id', async (req, res) => {
+app.delete('/api/habitaciones/:id', requireRoles('superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const sql = "DELETE FROM habitaciones WHERE id = ?";
@@ -131,7 +200,7 @@ app.delete('/api/habitaciones/:id', async (req, res) => {
 });
 
 // Cambiar estado operativo (Supervisor: Mantenimiento o Limpieza Semanal)
-app.put('/api/habitaciones/:id/estado-operativo', async (req, res) => {
+app.put('/api/habitaciones/:id/estado-operativo', requireRoles('supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const { estado, motivo } = req.body;
@@ -147,7 +216,7 @@ app.put('/api/habitaciones/:id/estado-operativo', async (req, res) => {
 });
 
 // Actualizar estado genérico (para cambios manuales permitidos)
-app.put('/api/habitaciones/:id/estado', async (req, res) => {
+app.put('/api/habitaciones/:id/estado', requireRoles('admin', 'supervisor', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const { estado } = req.body;
@@ -169,7 +238,7 @@ app.put('/api/habitaciones/:id/estado', async (req, res) => {
     }
 });
 
-app.post('/api/rentas/check-in', async (req, res) => {
+app.post('/api/rentas/check-in', requireRoles('recepcion', 'admin', 'superadmin'), async (req, res) => {
     try {
         const habitacion_id = req.body.habitacion_id || req.body.habitacionId;
         const precio_cobrado = req.body.precio_cobrado || req.body.precioCobrado;
@@ -181,19 +250,23 @@ app.post('/api/rentas/check-in', async (req, res) => {
 
         const clienteIdDefault = 1;
         const sqlRenta = "INSERT INTO rentas (habitacion_id, cliente_id, precio_cobrado, estado, vehiculo, created_at) VALUES (?, ?, ?, 'ACTIVA', ?, NOW())";
-        await db.query(sqlRenta, [habitacion_id, clienteIdDefault, precio_cobrado, vehiculo]);
+        const [renta] = await db.query(sqlRenta, [habitacion_id, clienteIdDefault, precio_cobrado, vehiculo]);
 
         const sqlHab = "UPDATE habitaciones SET estado = 'OCUPADA' WHERE id = ?";
         await db.query(sqlHab, [habitacion_id]);
 
-        return res.status(201).json({ success: true, message: 'Check-in realizado con éxito' });
+        return res.status(201).json({
+            success: true,
+            message: 'Check-in realizado con éxito',
+            renta_id: renta.insertId
+        });
     } catch (err) {
         console.error("Error SQL Renta:", err);
         return res.status(500).json({ success: false, message: 'Error SQL Renta: ' + err.message });
     }
 });
 
-app.put('/api/habitaciones/:id/checkout', async (req, res) => {
+app.put('/api/habitaciones/:id/checkout', requireRoles('recepcion', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const sqlCerrarRenta = "UPDATE rentas SET estado = 'FINALIZADA', fecha_checkout = NOW() WHERE habitacion_id = ? AND estado = 'ACTIVA'";
@@ -210,7 +283,7 @@ app.put('/api/habitaciones/:id/checkout', async (req, res) => {
 });
 
 //Editar habitación (Admin)
-app.put('/api/habitaciones/:id', async (req, res) => {
+app.put('/api/habitaciones/:id', requireRoles('superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const { num_habitacion, tipo, precio_base } = req.body;
@@ -228,7 +301,7 @@ app.put('/api/habitaciones/:id', async (req, res) => {
 });
 
 // COMPLETAR LIMPIEZA Y GUARDAR FOTO BASE64 EN LA TABLA
-app.post('/api/habitaciones/:id/completar-limpieza', async (req, res) => {
+app.post('/api/habitaciones/:id/completar-limpieza', requireRoles('recamarista', 'supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id: habitacion_id } = req.params;
         const { tipo_limpieza, recamarista_id, checks, foto_base64 } = req.body;
@@ -254,7 +327,7 @@ app.post('/api/habitaciones/:id/completar-limpieza', async (req, res) => {
 });
 
 // ENDPOINT PARA RENOVAR RENTA (OTRAS 4 HORAS)
-app.post('/api/rentas/renovar', async (req, res) => {
+app.post('/api/rentas/renovar', requireRoles('recepcion', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { habitacion_id, precio_cobrado } = req.body;
 
@@ -269,11 +342,15 @@ app.post('/api/rentas/renovar', async (req, res) => {
         // 2. Insertar una nueva renta que comenzará a contar desde este instante
         const clienteIdDefault = 1;
         const sqlNuevaRenta = "INSERT INTO rentas (habitacion_id, cliente_id, precio_cobrado, estado, created_at) VALUES (?, ?, ?, 'ACTIVA', NOW())";
-        await db.query(sqlNuevaRenta, [habitacion_id, clienteIdDefault, precio_cobrado]);
+        const [renta] = await db.query(sqlNuevaRenta, [habitacion_id, clienteIdDefault, precio_cobrado]);
 
         // Nota: No actualizamos el estado de la habitación porque ya está en 'OCUPADA'
 
-        return res.status(201).json({ success: true, message: 'Estancia renovada con éxito' });
+        return res.status(201).json({
+            success: true,
+            message: 'Estancia renovada con éxito',
+            renta_id: renta.insertId
+        });
     } catch (err) {
         console.error("Error al renovar renta:", err);
         return res.status(500).json({ success: false, message: 'Error interno al renovar.' });
@@ -281,7 +358,7 @@ app.post('/api/rentas/renovar', async (req, res) => {
 });
 
 // CONSULTAR HISTORIAL Y FOTOGRAFÍAS PARA ADMINISTRADOR Y SUPERVISOR
-app.get('/api/habitaciones/:id/historial-limpiezas', async (req, res) => {
+app.get('/api/habitaciones/:id/historial-limpiezas', requireRoles('supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const [historial] = await db.query(
@@ -314,7 +391,7 @@ app.get('/api/habitaciones/:id/historial-limpiezas', async (req, res) => {
     }
 });
 
-app.post('/api/reservaciones', async (req, res) => {
+app.post('/api/reservaciones', requireRoles('recepcion', 'supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const {
             habitacion_id,
@@ -381,7 +458,7 @@ app.post('/api/reservaciones', async (req, res) => {
     }
 });
 
-app.put('/api/reservas/cancelar/:id', async (req, res) => {
+app.put('/api/reservas/cancelar/:id', requireRoles('recepcion', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const { motivo_cancelacion } = req.body;
@@ -396,7 +473,7 @@ app.put('/api/reservas/cancelar/:id', async (req, res) => {
     }
 });
 
-app.get('/api/usuarios', async (req, res) => {
+app.get('/api/usuarios', requireRoles('superadmin'), async (req, res) => {
     try {
         const [results] = await db.query("SELECT id, nombre, correo, rol FROM usuarios ORDER BY id ASC");
         res.status(200).json({ success: true, usuarios: results });
@@ -406,13 +483,20 @@ app.get('/api/usuarios', async (req, res) => {
     }
 });
 
-app.post('/api/usuarios', async (req, res) => {
+app.post('/api/usuarios', requireRoles('superadmin'), async (req, res) => {
     try {
         const { nombre, correo, password, rol } = req.body;
         const correoFinal = correo;
+        const rolesPermitidos = ['recepcion', 'recamarista', 'supervisor', 'admin', 'superadmin'];
 
         if (!nombre || !correoFinal || !password || !rol) {
             return res.status(400).json({ success: false, message: "Todos los campos son obligatorios" });
+        }
+        if (!rolesPermitidos.includes(String(rol).toLowerCase())) {
+            return res.status(400).json({ success: false, message: "El rol seleccionado no es válido" });
+        }
+        if (String(password).length < 8) {
+            return res.status(400).json({ success: false, message: "La contraseña debe tener al menos 8 caracteres" });
         }
 
         // Encriptar contraseña
@@ -420,7 +504,7 @@ app.post('/api/usuarios', async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, salt);
 
         const sql = "INSERT INTO usuarios (nombre, correo, password, rol) VALUES (?, ?, ?, ?)";
-        await db.query(sql, [nombre, correoFinal, hashedPassword, rol]);
+        await db.query(sql, [nombre, correoFinal, hashedPassword, String(rol).toLowerCase()]);
 
         return res.status(201).json({ success: true, message: "Usuario registrado con éxito" });
     } catch (err) {
@@ -430,11 +514,37 @@ app.post('/api/usuarios', async (req, res) => {
 });
 
 // Actualizar un usuario existente (Administrador del Sistema)
-app.put('/api/usuarios/:id', async (req, res) => {
+app.put('/api/usuarios/:id', requireRoles('superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const { nombre, correo, rol, password } = req.body;
         const correoFinal = correo; 
+        const rolFinal = String(rol || '').toLowerCase();
+        const rolesPermitidos = ['recepcion', 'recamarista', 'supervisor', 'admin', 'superadmin'];
+
+        if (!nombre || !correoFinal || !rolesPermitidos.includes(rolFinal)) {
+            return res.status(400).json({ success: false, message: "Los datos del usuario o su rol no son válidos" });
+        }
+        if (password && String(password).length < 8) {
+            return res.status(400).json({ success: false, message: "La contraseña debe tener al menos 8 caracteres" });
+        }
+
+        const [usuariosObjetivo] = await db.query('SELECT id, rol FROM usuarios WHERE id = ?', [id]);
+        if (usuariosObjetivo.length === 0) {
+            return res.status(404).json({ success: false, message: "No se encontró el usuario" });
+        }
+        const usuarioObjetivo = usuariosObjetivo[0];
+        const rolAnterior = String(usuarioObjetivo.rol).toLowerCase();
+
+        if (String(usuarioObjetivo.id) === String(req.usuario.id) && rolFinal !== 'superadmin') {
+            return res.status(400).json({ success: false, message: "No puede quitarse sus propios privilegios de superadministrador" });
+        }
+        if (rolAnterior === 'superadmin' && rolFinal !== 'superadmin') {
+            const [superAdministradores] = await db.query("SELECT COUNT(*) AS total FROM usuarios WHERE LOWER(rol) = 'superadmin'");
+            if (Number(superAdministradores[0].total) <= 1) {
+                return res.status(409).json({ success: false, message: "Debe existir al menos un superadministrador activo" });
+            }
+        }
 
         // Si se proporciona una contraseña nueva, la encriptamos. Si no, actualizamos solo los datos.
         if (password && password.trim() !== '') {
@@ -442,10 +552,14 @@ app.put('/api/usuarios/:id', async (req, res) => {
             const hashedPassword = await bcrypt.hash(password, salt);
             
             const sql = "UPDATE usuarios SET nombre = ?, correo = ?, rol = ?, password = ? WHERE id = ?";
-            await db.query(sql, [nombre, correoFinal, rol, hashedPassword, id]);
+            await db.query(sql, [nombre, correoFinal, rolFinal, hashedPassword, id]);
+            const tokenActual = obtenerTokenSesion(req);
+            for (const [token, sesion] of sesiones) {
+                if (String(sesion.usuarioId) === String(id) && token !== tokenActual) sesiones.delete(token);
+            }
         } else {
             const sql = "UPDATE usuarios SET nombre = ?, correo = ?, rol = ? WHERE id = ?";
-            await db.query(sql, [nombre, correoFinal, rol, id]);
+            await db.query(sql, [nombre, correoFinal, rolFinal, id]);
         }
 
         return res.status(200).json({ success: true, message: "Usuario actualizado correctamente" });
@@ -455,10 +569,27 @@ app.put('/api/usuarios/:id', async (req, res) => {
     }
 });
 
-app.delete('/api/usuarios/:id', async (req, res) => {
+app.delete('/api/usuarios/:id', requireRoles('superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
+        if (String(id) === String(req.usuario.id)) {
+            return res.status(400).json({ success: false, message: "No puede eliminar la cuenta superadministradora con la que inició sesión" });
+        }
+
+        const [usuariosObjetivo] = await db.query('SELECT id, rol FROM usuarios WHERE id = ?', [id]);
+        if (usuariosObjetivo.length === 0) {
+            return res.status(404).json({ success: false, message: "No se encontró el usuario" });
+        }
+        if (String(usuariosObjetivo[0].rol).toLowerCase() === 'superadmin') {
+            const [superAdministradores] = await db.query("SELECT COUNT(*) AS total FROM usuarios WHERE LOWER(rol) = 'superadmin'");
+            if (Number(superAdministradores[0].total) <= 1) {
+                return res.status(409).json({ success: false, message: "Debe existir al menos un superadministrador activo" });
+            }
+        }
         await db.query("DELETE FROM usuarios WHERE id = ?", [id]);
+        for (const [token, sesion] of sesiones) {
+            if (String(sesion.usuarioId) === String(id)) sesiones.delete(token);
+        }
         res.status(200).json({ success: true, message: 'Usuario eliminado correctamente' });
     } catch (err) {
         console.error("Error al eliminar usuario:", err);
@@ -466,7 +597,7 @@ app.delete('/api/usuarios/:id', async (req, res) => {
     }
 });
 
-app.put('/api/habitaciones/:id/limpiar', async (req, res) => {
+app.put('/api/habitaciones/:id/limpiar', requireRoles('recamarista', 'supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { id } = req.params;
         const sql = "UPDATE habitaciones SET estado = 'LIBRE_LIMPIA' WHERE id = ?";
@@ -479,36 +610,68 @@ app.put('/api/habitaciones/:id/limpiar', async (req, res) => {
     }
 });
 
-app.get('/api/reportes/recepcion', async (req, res) => {
+app.get('/api/reportes/recepcion', requireRoles('recepcion', 'supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const { periodo, fecha_inicio, fecha_fin } = req.query;
-        
-        let query = `
-            SELECT r.*, h.num_habitacion 
-            FROM rentas r 
-            LEFT JOIN habitaciones h ON r.habitacion_id = h.id 
-            WHERE 1=1
-        `;
-        let params = [];
 
-        if (periodo === 'personalizado' && fecha_inicio && fecha_fin) {
-            query += " AND DATE(r.created_at) BETWEEN ? AND ?";
-            params.push(fecha_inicio, fecha_fin);
-        } else if (periodo === 'dia') {
-            query += " AND DATE(r.created_at) = CURDATE()";
-        } else if (periodo === 'semana') {
-            query += " AND YEARWEEK(r.created_at, 1) = YEARWEEK(CURDATE(), 1)";
-        } else if (periodo === 'mes') {
-            query += " AND MONTH(r.created_at) = MONTH(CURDATE()) AND YEAR(r.created_at) = YEAR(CURDATE())";
+        const periodosPermitidos = ['dia', 'semana', 'mes', 'personalizado'];
+        if (!periodosPermitidos.includes(periodo)) {
+            return res.status(400).json({ success: false, message: 'El periodo solicitado no es válido.' });
         }
 
+        let condicionCheckin = '1 = 1';
+        let condicionCheckout = '1 = 1';
+        let parametrosCheckin = [];
+        let parametrosCheckout = [];
+
+        if (periodo === 'personalizado') {
+            if (!fecha_inicio || !fecha_fin || fecha_inicio > fecha_fin) {
+                return res.status(400).json({ success: false, message: 'El rango de fechas no es válido.' });
+            }
+            condicionCheckin = 'DATE(r.created_at) BETWEEN ? AND ?';
+            condicionCheckout = 'DATE(r.fecha_checkout) BETWEEN ? AND ?';
+            parametrosCheckin = [fecha_inicio, fecha_fin];
+            parametrosCheckout = [fecha_inicio, fecha_fin];
+        } else if (periodo === 'dia') {
+            condicionCheckin = 'DATE(r.created_at) = CURDATE()';
+            condicionCheckout = 'DATE(r.fecha_checkout) = CURDATE()';
+        } else if (periodo === 'semana') {
+            condicionCheckin = 'YEARWEEK(r.created_at, 1) = YEARWEEK(CURDATE(), 1)';
+            condicionCheckout = 'YEARWEEK(r.fecha_checkout, 1) = YEARWEEK(CURDATE(), 1)';
+        } else if (periodo === 'mes') {
+            condicionCheckin = 'MONTH(r.created_at) = MONTH(CURDATE()) AND YEAR(r.created_at) = YEAR(CURDATE())';
+            condicionCheckout = 'MONTH(r.fecha_checkout) = MONTH(CURDATE()) AND YEAR(r.fecha_checkout) = YEAR(CURDATE())';
+        }
+
+        const query = `
+            SELECT r.*, h.num_habitacion,
+                   CASE WHEN ${condicionCheckin} THEN 1 ELSE 0 END AS checkin_en_periodo,
+                   CASE WHEN ${condicionCheckout} THEN 1 ELSE 0 END AS checkout_en_periodo
+            FROM rentas r
+            LEFT JOIN habitaciones h ON r.habitacion_id = h.id
+            WHERE (${condicionCheckin}) OR (${condicionCheckout})
+            ORDER BY r.created_at DESC
+        `;
+        const params = [
+            ...parametrosCheckin,
+            ...parametrosCheckout,
+            ...parametrosCheckin,
+            ...parametrosCheckout
+        ];
         const [detalle] = await db.query(query, params);
-        
-        let ingresos_totales = detalle.reduce((acc, item) => acc + Number(item.precio_cobrado || 0), 0);
+
+        const check_ins = detalle.filter(item => Number(item.checkin_en_periodo) === 1).length;
+        const check_outs = detalle.filter(item => Number(item.checkout_en_periodo) === 1).length;
+        const ingresos_totales = detalle.reduce(
+            (total, item) => total + (Number(item.checkin_en_periodo) === 1 ? Number(item.precio_cobrado || 0) : 0),
+            0
+        );
         
         res.json({
             resumen: {
-                total_estancias: detalle.length,
+                total_estancias: check_ins,
+                check_ins,
+                check_outs,
                 ingresos_totales
             },
             detalle
@@ -520,7 +683,7 @@ app.get('/api/reportes/recepcion', async (req, res) => {
 });
 
 // ENDPOINT PARA OBTENER EL HISTORIAL GENERAL DE LIMPIEZAS (AUDITORÍA)
-app.get('/api/limpiezas/historial', async (req, res) => {
+app.get('/api/limpiezas/historial', requireRoles('supervisor', 'admin', 'superadmin'), async (req, res) => {
     try {
         const sqlHistorial = `
             SELECT hl.*, h.num_habitacion, u.nombre as recamarista_nombre 
@@ -542,6 +705,7 @@ app.use((req, res) => {
 });
 
 // Iniciar servidor en puerto 4000
-app.listen(4000, () => {
-    console.log("Servidor backend corriendo en el puerto 4000.");
+const puerto = Number(process.env.PORT) || 4000;
+app.listen(puerto, () => {
+    console.log(`Servidor backend corriendo en el puerto ${puerto}.`);
 });
